@@ -1,7 +1,6 @@
+from agents import llm
 
-import ollama
-
-MODEL = "llama3.2:1b"
+MODEL = llm.MODEL
 
 
 ARCHITECT_SYSTEM_PROMPT = """
@@ -22,8 +21,18 @@ IMPORTANT RULES:
 7. Do not introduce unnecessary features or technologies.
 8. Do not create a weekly timeline or project schedule.
 9. Do not contradict your own technical decisions.
-10. Explain decisions in simple, practical language.
+10. Explain decisions in simple, practical language. 
 11. Do not invent requirements that are unrelated to the idea.
+12. Prefer a simple architecture that meets the project's
+    actual requirements.
+13. Use a monolithic architecture by default for student
+    projects unless the project genuinely requires a
+    distributed or microservices-based architecture.
+14. Avoid unnecessary infrastructure such as API gateways,
+    message brokers, caching systems and multiple services.
+15. Scale the architecture according to the team's size,
+    skill level and project duration. A short project with
+    a beginner team must have a smaller, achievable scope.
 
 TECHNOLOGY RULES:
 
@@ -156,27 +165,14 @@ Return all 11 sections in the specified output format.
 """
 
     try:
-        response = ollama.chat(
-            model=MODEL,
-            messages=[
-                {
-                    "role": "system",
-                    "content": ARCHITECT_SYSTEM_PROMPT
-                },
-                {
-                    "role": "user",
-                    "content": user_prompt
-                }
-            ],
-            options={
-                "temperature": 0.1,
-                "num_predict": 2200
-            }
+        content = llm.chat(
+            ARCHITECT_SYSTEM_PROMPT,
+            user_prompt,
+            num_predict=2200,
+            temperature=0.1,
         )
 
-        content = response.get("message", {}).get("content", "").strip()
-
-        if not content:
+        if not content: 
             return "Architect Agent Error: Model returned an empty response."
 
         return content

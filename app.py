@@ -1,140 +1,180 @@
 
+"""NEXORA AI — Main Streamlit Application"""
+
+import sys
+from pathlib import Path
+
 import streamlit as st
-import ollama
-from pydantic import BaseModel, Field
-
-MODEL = "llama3.2:1b"
 
 
-class ProjectInput(BaseModel):
-    idea: str = Field(min_length=10, max_length=2000)
-    team_size: int = Field(ge=1, le=20)
-    duration_weeks: int = Field(ge=1, le=52)
-    skill_level: str
+# ==================================================
+# 1. PROJECT PATH
+# ==================================================
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 
-def ask_agent(role: str, instructions: str, context: str) -> str:
-    response = ollama.chat(
-        model=MODEL,
-        messages=[
-            {
-                "role": "system",
-                "content": f"You are the {role}. Follow these instructions: "
-                f"{instructions}. Be practical, specific, and concise."
-            },
-            {
-                "role": "user",
-                "content": context
-            },
-        ],
-    )
-    return response.message.content
-
+# ==================================================
+# 2. STREAMLIT CONFIGURATION
+# ==================================================
 
 st.set_page_config(
-    page_title="Project Planner",
-    page_icon="🧠",
+    page_title="NEXORA AI",
+    page_icon="✦",
     layout="wide",
+    initial_sidebar_state="expanded",
 )
 
-st.title("🧠 Multi-Agent Project Planner")
-st.caption("Two AI agents. One coordinated project roadmap.")
 
-with st.form("project_form"):
-    idea = st.text_area(
-        "What do you want to build?",
-        placeholder="Example: An e-commerce website for a clothing business...",
+# ==================================================
+# 3. PROJECT IMPORTS
+# ==================================================
+
+from nexora import data, portfolio, session, store, theme
+from nexora.components import sidebar
+
+from nexora.views import (
+    create,
+    dashboard,
+    landing,
+    login,
+    plan,
+    timeline,
+    workspace,
+    settings,
+    profile,
+    help as help_page,
+    projects,
+    weekly,
+)
+
+
+# ==================================================
+# 4. PAGE ROUTING
+# ==================================================
+
+VIEWS = {
+    "landing": landing.render,
+    "dashboard": dashboard.render,
+    "create": create.render,
+    "ai": workspace.render,
+    "plan": plan.render,
+    "timeline": timeline.render,
+    "projects": projects.render,
+    "progress": weekly.render,
+    "login": login.render,
+    "settings": settings.render,
+    "profile": profile.render,
+    "help": help_page.render,
+}
+
+PUBLIC = {"landing", "login"}
+
+
+# ==================================================
+# 5. SESSION INITIALIZATION
+# ==================================================
+
+def init_state():
+
+    ss = st.session_state
+
+    if "page" not in ss:
+        requested = st.query_params.get("page", "landing")
+
+        ss.page = (
+            requested if requested in VIEWS
+            else "landing"
+        )
+
+    ss.setdefault("user", None)
+    ss.setdefault("user_email", "")
+    ss.setdefault("login_mode", "login")
+    ss.setdefault("after_login", "dashboard")
+
+
+# ==================================================
+# 6. INITIALIZE APPLICATION
+# ==================================================
+
+init_state()
+
+ss = st.session_state
+
+
+# ==================================================
+# 7. LOGIN PROTECTION
+# ==================================================
+
+# Prevent unauthorized access to protected pages
+
+if ss.page not in PUBLIC and not ss.user:
+
+    ss.after_login = ss.page
+    ss.page = "login"
+
+
+# Redirect logged-in users away from login page
+
+elif ss.page == "login" and ss.user:
+
+    destination = ss.get("after_login", "dashboard")
+
+    ss.page = (
+        destination if destination in VIEWS
+        and destination not in PUBLIC
+        else "dashboard"
     )
 
-    col1, col2, col3 = st.columns(3)
 
-    with col1:
-        team_size = st.number_input(
-            "Team size", min_value=1, max_value=20, value=3
-        )
+# ==================================================
+# 8. CURRENT PAGE
+# ==================================================
 
-    with col2:
-        duration = st.number_input(
-            "Duration (weeks)", min_value=1, max_value=52, value=8
-        )
+page = ss.page
 
-    with col3:
-        skill = st.selectbox(
-            "Team experience",
-            ["Beginner", "Intermediate", "Advanced"],
-        )
+# Apply existing NEXORA theme
 
-    submitted = st.form_submit_button(
-        "Generate project roadmap",
-        type="primary",
-    )
+theme.inject(page)
 
-if submitted:
+
+# ==================================================
+# 9. SIDEBAR NAVIGATION
+# ==================================================
+
+if page not in PUBLIC:
+
+    uid = session.user_id()
+
     try:
-        project = ProjectInput(
-            idea=idea.strip(),
-            team_size=int(team_size),
-            duration_weeks=int(duration),
-            skill_level=skill,
-        )
+        stats = portfolio.summary(uid) if uid is not None else None
+    except store.StoreError:
+        stats = None
 
-        context = (
-            f"Project idea: {project.idea}\n"
-            f"Team size: {project.team_size}\n"
-            f"Timeline: {project.duration_weeks} weeks\n"
-            f"Experience: {project.skill_level}"
-        )
+    sidebar(
+        page,
+        ws_name=f"{session.first_name() or 'My'}'s workspace",
+        ws_sub=f"{stats['total'] if stats else 0} project(s)",
+        stats=stats,
+    )
 
-        with st.spinner("Agent 1: Designing the architecture..."):
-            architecture = ask_agent(
-                "Software Architect",
-                (
-                    "Design a feasible software architecture. "
-                    "Recommend a tech stack, main components, "
-                    "database schema where relevant, and technical risks. "
-                    "Respect the team's experience and timeline."
-                ),
-                context,
-            )
 
-        with st.spinner("Agent 2: Planning the project..."):
-            schedule = ask_agent(
-                "Project Manager",
-                (
-                    "Create a week-by-week project plan with tasks, "
-                    "deliverables, dependencies, and risks. "
-                    "Use the architect's proposal. Fit the specified "
-                    "team size and deadline. Do not invent completed work."
-                ),
-                f"{context}\n\nArchitect's proposal:\n{architecture}",
-            )
+# ==================================================
+# 10. DISPLAY SELECTED PAGE
+# ==================================================
 
-        st.success("Both agents completed their plans.")
+if page in VIEWS:
 
-        tab1, tab2 = st.tabs(
-            ["🏗️ Software Architecture", "📅 Project Timeline"]
-        )
+    VIEWS[page]()
 
-        with tab1:
-            st.markdown(architecture)
+else:
 
-        with tab2:
-            st.markdown(schedule)
+    st.error("Page not found.")
 
-        st.download_button(
-            "Download project plan",
-            data=(
-                f"# Project Plan\n\n## Project\n{project.idea}\n\n"
-                f"## Software Architecture\n{architecture}\n\n"
-                f"## Project Timeline\n{schedule}\n"
-            ),
-            file_name="project_plan.md",
-            mime="text/markdown",
-        )
+    if st.button("Go to Dashboard"):
 
-    except Exception as exc:
-        st.error(
-            "Something went wrong. Check that Ollama is running, "
-            "the model is installed, and your project details are valid."
-        )
-        st.caption(f"Technical details: {exc}")
+        ss.page = "dashboard"
+        st.rerun()

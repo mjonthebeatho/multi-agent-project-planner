@@ -1,6 +1,18 @@
-
+# local data - never commit user databases or their backups
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+nexora/backups/
+backups/
+*.bak
+# environments and caches
 .venv/
+venv/
 __pycache__/
-*.py[cod]
+.pytest_cache/
+*.pyc
 .env
 .streamlit/secrets.toml
+backend_app.py
+architect_output.md
